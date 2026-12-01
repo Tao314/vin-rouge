@@ -74,11 +74,11 @@ def main():
         s, _ = req("GET", "/api/wines")
         check("未登录调业务接口返回 401", s == 401, f"status={s}")
 
-        # 1b. 版本接口公开返回 v2.11.0（期望值写死在测试里，运行时版本以 app.py 的 APP_VERSION 为准）
+        # 1b. 版本接口公开返回 v2.11.1（期望值写死在测试里，运行时版本以 app.py 的 APP_VERSION 为准）
         s, d = req("GET", "/api/version")
-        check("版本接口 /api/version 返回 v2.11.0", s == 200 and d.get("version") == "v2.11.0", f"status={s} {d}")
+        check("版本接口 /api/version 返回 v2.11.1", s == 200 and d.get("version") == "v2.11.1", f"status={s} {d}")
         s, d = req("GET", "/api/config")
-        check("配置接口 /api/config 版本一致", s == 200 and d.get("version") == "v2.11.0" and "build_date" in d, f"status={s} {d}")
+        check("配置接口 /api/config 版本一致", s == 200 and d.get("version") == "v2.11.1" and "build_date" in d, f"status={s} {d}")
 
         # 2. 无默认用户: 首位注册前注册开放, 默认账号登录失败
         s, d = req("GET", "/api/auth/status")
@@ -764,10 +764,10 @@ def main():
               'background:#fff' in ghost_rule and 'color:#7b1e26' in ghost_rule
               and 'border:1px solid #7b1e26' in ghost_rule
               and '#F2F3F5' not in css, f"ghost={ghost_rule}")
-        check("按钮组都用等宽网格: 管理页 g4 / 单据切换 g2 + 类型筛选 g4x2 / 付款快捷 g3 / 补登原因 g2",
+        check("按钮组都用等宽网格: 管理页 g4 / 单据切换 g2 + 类型筛选 g5+g4 / 付款快捷 g3 / 补登原因 g2",
               html.count('class="btn-grid g4"') == 1
-              and html.count('btn-grid g4 hidden') == 2
-              and html.count('class="btn-grid g5"') == 0
+              and html.count('btn-grid g4 hidden') == 1
+              and html.count('btn-grid g5 hidden') == 1
               and html.count('class="btn-grid g3"') == 2
               and html.count('class="btn-grid g2"') == 2, f"status={s}")
         btn_classes = sorted(set(_re.findall(r'<button[^>]*class="([^"]*)"', html)))
@@ -1557,12 +1557,12 @@ def main():
         check("分类逻辑在场 (ordSettled/ordOwed/ordTypeOf/setOrdView/setOrdType)",
               "ordSettled" in html and "ordOwed" in html and "ordTypeOf" in html
               and "setOrdView" in html and "setOrdType" in html, f"status={s}")
-        check("未结单也有类型筛选 (全部/进货/出货/调仓, 无补货)",
+        check("未结单也有类型筛选 (全部/进货/补货单/出货/调仓)",
               'id="ord-type-row-open"' in html and 'id="ord-open-all"' in html
               and 'id="ord-open-purchase"' in html
+              and 'id="ord-open-opening"' in html
               and 'id="ord-open-outbound"' in html
-              and 'id="ord-open-transfer"' in html
-              and 'id="ord-open-opening"' not in html, f"status={s}")
+              and 'id="ord-open-transfer"' in html, f"status={s}")
         check("未结单为空显示当前没有待处理单据",
               "当前没有待处理单据" in html, f"status={s}")
         check("已作废/已关闭/已完成徽标三色区分 (红 bad/黄 warn/绿)",
@@ -2017,6 +2017,78 @@ def main():
               and "downloadBackup" in html and "restoreBackup" in html,
               f"status={s}")
 
+        # 29. v2.11.1: 补登单按钱分未结/已结 + 全站金额带 ¥
+        # 29a. 补登单欠款 > 0 属未结单 (前端 ordSettled 不再写死补登已结单),
+        # 补记付清后属已结单 (前端分类 + 后端欠款口径一起验)
+        s, d = req("POST", "/api/inbound",
+                   {"type": "opening", "warehouse_id": wh1,
+                    "items": [{"wine_id": wid, "qty": 6, "unit_price": 50}]},
+                   token=tok)
+        check("补登 6 瓶 (单价 50, 欠款 300)", s == 200, f"status={s} {d}")
+        op29_id = d.get("id")
+        s, d = req("GET", f"/api/inbound/{op29_id}", token=tok)
+        check("补登单欠款 300 未付",
+              s == 200 and d.get("goods_total") == 300
+              and d.get("paid_amount") == 0 and d.get("pay_status") == "unpaid",
+              f"status={s} {d}")
+        s, html = req("GET", "/")
+        check("补登写死已结单已删 (ordSettled 不再 return true)",
+              "if(kind==='inbound'&&o.type==='opening')return true" not in html,
+              f"status={s}")
+        check("未结单类型行有补货单按钮",
+              'id="ord-open-opening"' in html and "补货单" in html, f"status={s}")
+        s, d = req("POST", f"/api/orders/inbound/{op29_id}/payments",
+                   {"amount": 300}, token=tok)
+        check("补登单补记付清 300 后状态变已付",
+              s == 200 and d.get("pay_status") == "paid", f"status={s} {d}")
+        # 29b. 金额带 ¥: 单据卡片、退货卡片、核对折扣行
+        s, html = req("GET", "/")
+        check("单据卡片行明细含 ¥ (单价/小计/原价/折后/折扣)",
+              "单价¥" in html and "小计¥" in html and "原价¥" in html
+              and "折后¥" in html and "折扣¥" in html, f"status={s}")
+        check("退货卡片行明细含 ¥", "单价¥" in html and "小计¥" in html,
+              f"status={s}")
+        check("出货核对折扣明细行含 ¥", "原价¥" in html and "折后¥" in html
+              and "折扣¥" in html, f"status={s}")
+        # 29c. 分享图: 接口返回有效 PNG, 格式串含 ¥ 且无" 元"后缀
+        s, raw = req("GET", f"/api/orders/inbound/{op29_id}/share.png", token=tok)
+        ok = False
+        try:
+            im = Image.open(io.BytesIO(raw))
+            im.verify()
+            ok = s == 200 and im.format == "PNG"
+        except Exception:
+            ok = False
+        check("补登单分享图为有效 PNG", ok, f"status={s}")
+        share_src = (BASE / "app.py").read_text(encoding="utf-8")
+        seg = share_src[share_src.index("def share_png"):]
+        check("分享图格式串含 ¥ 且无' 元'后缀",
+              "¥" in seg and " 元" not in seg, "")
+        # 29d. README 版本记录抽查 + docs 三个文件 + 版本号四处一致
+        readme = (BASE / "README.md").read_text(encoding="utf-8")
+
+        def _entry(ver):
+            start = readme.index(f"### {ver}\n")
+            end = readme.find("\n### v", start + 1)
+            return readme[start: end if end != -1 else len(readme)]
+
+        bad_words = ("/api", "测试", "2026", ".py", "user_", "scripts/")
+        e210 = _entry("v2.10.0")
+        e211 = _entry("v2.11.0")
+        check("README v2.10.0/v2.11.0 条目不含表名/接口名/测试数/日期",
+              all(w not in e210 and w not in e211 for w in bad_words), "")
+        check("README 各版本条目每条 10-30 字",
+              all(10 <= len(l[2:]) <= 30 for e in (e210, e211)
+                  for l in e.splitlines() if l.startswith("- ")), "")
+        check("docs/release.md、docs/backlog.md、docs/design.md 都在",
+              (BASE / "docs" / "release.md").is_file()
+              and (BASE / "docs" / "backlog.md").is_file()
+              and (BASE / "docs" / "design.md").is_file(), "")
+        s, d = req("GET", "/api/version")
+        check("版本号四处一致 (接口/配置/README/页脚)",
+              s == 200 and d.get("version") == "v2.11.1"
+              and "**v2.11.1**" in readme
+              and 'id="ver"' in html, f"status={s} {d}")
 
         # 27f. 前端: 退货页/退货卡片/付款撤销/多付显示在场
         s, html = req("GET", "/")

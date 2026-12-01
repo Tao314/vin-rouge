@@ -38,8 +38,8 @@ TOKEN_TTL_HOURS = 24
 # ---------- 版本（单点管理） ----------
 # 唯一版本源：只改 APP_VERSION，全仓同步
 # （前端页脚、README、/api/version、/api/config 都以它为准，不要在别处手写版本号）。
-APP_VERSION = "v2.11.0"
-BUILD_DATE = "2026-11-26"
+APP_VERSION = "v2.11.1"
+BUILD_DATE = "2026-12-01"
 
 
 def _git_commit():
@@ -2429,21 +2429,21 @@ async def share_png(otype: str, oid: int, request: Request):
                 _sp = fmt_spec(it.get("capacity_ml"), it.get("spec"))
                 if (it.get("discount_amount") or 0) > 0:
                     lines.append(f"{it['wine_name']} {_sp} x{it['qty']} "
-                                 f"原价{it['orig_price']:.2f} 折后{it['unit_price']:.2f} "
-                                 f"折扣{it['discount_amount']:.2f} 小计{it['qty']*it['unit_price']:.2f}")
+                                 f"原价¥{it['orig_price']:.2f} 折后¥{it['unit_price']:.2f} "
+                                 f"折扣¥{it['discount_amount']:.2f} 小计¥{it['qty']*it['unit_price']:.2f}")
                 else:
                     lines.append(f"{it['wine_name']} {_sp} x{it['qty']} "
-                                 f"单价{it['unit_price']:.2f} 小计{it['qty']*it['unit_price']:.2f}")
+                                 f"单价¥{it['unit_price']:.2f} 小计¥{it['qty']*it['unit_price']:.2f}")
             # 分享图总金额 = 折后货款 + 客户付运费 (新规则单; 老单按原规则只含货款)
             total = d["sale_total"] + (0 if d.get("freight_free") or not d.get("freight_rule")
                                       else (d["freight"] or 0))
-            lines += [f"货款合计: {total:.2f} 元"]
+            lines += [f"货款合计: ¥{total:.2f}"]
             if (d.get("discount_total") or 0) > 0:
-                lines.append(f"其中折扣: {d['discount_total']:.2f} 元"
-                             f" (原价合计 {d.get('orig_total') or 0:.2f} 元)")
+                lines.append(f"其中折扣: ¥{d['discount_total']:.2f}"
+                             f" (原价合计 ¥{d.get('orig_total') or 0:.2f})")
             lines += [f"物流: {d.get('carrier') or ''} {d.get('tracking_no') or ''} "
-                      f"运费{d['freight']:.2f} 元",
-                      f"已付: {d['paid_amount']:.2f} 元  还欠: {max(total-d['paid_amount'],0):.2f} 元"]
+                      f"运费¥{d['freight']:.2f}",
+                      f"已付: ¥{d['paid_amount']:.2f}  还欠: ¥{max(total-d['paid_amount'],0):.2f}"]
             return Response(render_share_png(lines, "出货单"), media_type="image/png")
         if otype == "inbound":
             d = order_detail(c, "inbound_orders", "inbound_items", oid)
@@ -2459,12 +2459,12 @@ async def share_png(otype: str, oid: int, request: Request):
             for it in d["items"]:
                 lines.append(f"{it['wine_name']} "
                              f"{fmt_spec(it.get('capacity_ml'), it.get('spec'))} x{it['qty']} "
-                             f"单价{it['unit_price']:.2f} 小计{it['qty']*it['unit_price']:.2f}")
+                             f"单价¥{it['unit_price']:.2f} 小计¥{it['qty']*it['unit_price']:.2f}")
             total = d["goods_total"]
-            lines += [f"货款合计: {total:.2f} 元",
+            lines += [f"货款合计: ¥{total:.2f}",
                       f"物流: {d.get('carrier') or ''} {d.get('tracking_no') or ''} "
-                      f"运费{d['freight']:.2f} 元",
-                      f"已付: {d['paid_amount']:.2f} 元  还欠: {max(total-d['paid_amount'],0):.2f} 元"]
+                      f"运费¥{d['freight']:.2f}",
+                      f"已付: ¥{d['paid_amount']:.2f}  还欠: ¥{max(total-d['paid_amount'],0):.2f}"]
             return Response(render_share_png(lines, kind), media_type="image/png")
         return err("otype 只能是 inbound/outbound")
 
